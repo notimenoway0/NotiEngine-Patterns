@@ -1,0 +1,53 @@
+name: Sync Steam Patterns & IPC
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout target repo
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Sync pattern and ipc branches (.toml only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+          git remote add upstream https://github.com/madoiscool/steam-monitor.git || true
+          git fetch upstream pattern ipc --depth=1
+
+          for br in pattern ipc; do
+            rm -rf "/tmp/src_$br"
+            mkdir -p "/tmp/src_$br"
+            git archive "upstream/$br" | tar -x -C "/tmp/src_$br"
+
+            if git ls-remote --exit-code --heads origin "$br" >/dev/null 2>&1; then
+              git checkout -B "$br" "origin/$br"
+            else
+              git checkout --orphan "$br"
+              git rm -rf . >/dev/null 2>&1 || true
+            fi
+
+            # Copy only .toml files, preserving directory structure
+            find . -maxdepth 1 ! -name '.git' ! -name '.' -exec rm -rf {} +
+            (cd "/tmp/src_$br" && find . -type f -name '*.toml' -exec cp --parents {} "$GITHUB_WORKSPACE/" \;)
+
+            if [ -n "$(git status --porcelain)" ]; then
+              git add -A
+              git commit -m "sync $br $(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+              git push origin "$br"
+            else
+              echo "$br: already up to date"
+            fi
+          done
