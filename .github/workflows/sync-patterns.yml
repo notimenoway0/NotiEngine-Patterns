@@ -2,7 +2,7 @@ name: Sync Steam Patterns & IPC
 
 on:
   schedule:
-    - cron: '*/30 * * * *'
+    - cron: '*/15 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -24,13 +24,21 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-          git remote add upstream https://github.com/madoiscool/steam-monitor.git || true
-          git fetch upstream pattern ipc --depth=1
+          git remote add upstream_mado https://github.com/madoiscool/steam-monitor.git || true
+          git remote add upstream_ost  https://github.com/OpenSteam001/steam-monitor.git || true
+          git fetch upstream_mado pattern ipc --depth=1 || true
+          git fetch upstream_ost  pattern ipc --depth=1 || true
 
           for br in pattern ipc; do
             rm -rf "/tmp/src_$br"
             mkdir -p "/tmp/src_$br"
-            git archive "upstream/$br" | tar -x -C "/tmp/src_$br"
+
+            # Merge TOMLs from both upstream trackers so whichever updates first after a Steam build is included.
+            for rem in upstream_ost upstream_mado; do
+              if git rev-parse --verify --quiet "$rem/$br" >/dev/null; then
+                git archive "$rem/$br" | tar -x -C "/tmp/src_$br"
+              fi
+            done
 
             if git ls-remote --exit-code --heads origin "$br" >/dev/null 2>&1; then
               git checkout -B "$br" "origin/$br"
